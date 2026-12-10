@@ -1,8 +1,11 @@
 import os
+from operator import itemgetter
 
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage
+from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnablePassthrough
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 from langchain_pinecone import PineconeVectorStore
 
@@ -55,6 +58,28 @@ def retrieval_chain_without_lcel(query: str) -> str:
     return response.text
 
 
+def create_retrieval_chain_with_lcel(): # no args, because this return a chain which is runnable so we will do .invoke() on this return value, so the input to the chain will be the input to the .invoke()
+    """The same RAG flow, declared as an LCEL chain.
+
+    Invoke it with {"question": "..."}. Because it's a Runnable, it also gets
+    .stream(), .batch() and .ainvoke() for free.
+    """
+    retrieval_chain = (
+        # Keep the input dict and add a "context" key to it:
+        # take the question -> retrieve chunks -> join them into one string.
+        RunnablePassthrough.assign(
+            context=itemgetter("question") | retriever | format_docs
+        )
+        # {"question": ..., "context": ...} -> filled-in prompt messages
+        | prompt_template
+        # prompt messages -> AIMessage
+        | llm
+        # AIMessage -> plain string
+        | StrOutputParser()
+    )
+    return retrieval_chain
+
+
 if __name__ == "__main__":
     print("Retrieving...")
 
@@ -73,3 +98,11 @@ if __name__ == "__main__":
     result_without_lcel = retrieval_chain_without_lcel(query)
     print("\nAnswer:")
     print(result_without_lcel)
+
+    print("\n" + "=" * 70)
+    print("IMPLEMENTATION 2: RAG with LCEL")
+    print("=" * 70)
+    chain_with_lcel = create_retrieval_chain_with_lcel()
+    result_with_lcel = chain_with_lcel.invoke({"question": query})
+    print("\nAnswer:")
+    print(result_with_lcel)
